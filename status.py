@@ -7,7 +7,6 @@ Onyx & Cyberpunk Amber Telemetry HUD with Fail-Safe Execution, Dual Quota Timers
 import sys
 import json
 import os
-import time
 import re
 import subprocess
 
@@ -43,7 +42,9 @@ ICON_THEMES = {
         "DIR": "📁",
         "RESET": "⌛",
         "PROJ": "📦",
-        "HOST": "💻",
+        "PWR_AC": "⚡ AC",
+        "PWR_BAT": "🔋",
+        "PWR_LOW": "🪫",
     },
     "nerd": {
         "READY": "●",
@@ -57,7 +58,9 @@ ICON_THEMES = {
         "DIR": "",
         "RESET": "⌛",
         "PROJ": "📦",
-        "HOST": "󰒋",
+        "PWR_AC": "⚡ AC",
+        "PWR_BAT": "🔋",
+        "PWR_LOW": "🪫",
     },
     "ascii": {
         "READY": "*",
@@ -71,7 +74,9 @@ ICON_THEMES = {
         "DIR": "»",
         "RESET": "reset:",
         "PROJ": "pkg:",
-        "HOST": "host:",
+        "PWR_AC": "AC",
+        "PWR_BAT": "BAT",
+        "PWR_LOW": "LOW",
     },
 }
 
@@ -84,10 +89,11 @@ def _resolve_icon_theme() -> dict:
             try:
                 with open(config_path, "r", encoding="utf-8") as f:
                     cfg = json.load(f)
-                    cfg_theme = str(cfg.get("icons") or "").strip().lower()
-                    if cfg_theme in ICON_THEMES:
-                        theme_name = cfg_theme
-            except Exception:
+                    if isinstance(cfg, dict):
+                        cfg_theme = str(cfg.get("icons") or "").strip().lower()
+                        if cfg_theme in ICON_THEMES:
+                            theme_name = cfg_theme
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
                 pass
     if theme_name not in ICON_THEMES:
         theme_name = "unicode"
@@ -107,7 +113,9 @@ ICON_CONV = _ICONS["CONV"]
 ICON_DIR = _ICONS["DIR"]
 ICON_RESET = _ICONS["RESET"]
 ICON_PROJ = _ICONS["PROJ"]
-ICON_HOST = _ICONS["HOST"]
+ICON_PWR_AC = _ICONS["PWR_AC"]
+ICON_PWR_BAT = _ICONS["PWR_BAT"]
+ICON_PWR_LOW = _ICONS["PWR_LOW"]
 
 def safe_int(val, default: int = 0) -> int:
     try:
@@ -210,12 +218,14 @@ def shorten_path(path: str, max_len: int = 25) -> str:
     if not path:
         return ""
     try:
-        home = os.path.expanduser("~")
-        if path.startswith(home):
-            path = "~" + path[len(home):]
-        if len(path) > max_len:
-            return "..." + os.path.basename(path)
-        return path
+        clean_path = path.rstrip(os.sep) if path != os.sep else path
+        home = os.path.expanduser("~").rstrip(os.sep)
+        if clean_path == home or clean_path.startswith(home + os.sep):
+            clean_path = "~" + clean_path[len(home):]
+        if len(clean_path) > max_len:
+            base = os.path.basename(clean_path)
+            return f"...{base}" if base else clean_path
+        return clean_path
     except Exception:
         return path
 
@@ -227,21 +237,35 @@ def get_system_telemetry() -> tuple[str, str]:
     try:
         if os.path.exists("/proc/meminfo"):
             mem_total = 0
-            mem_avail = 0
-            with open("/proc/meminfo", "r") as f:
+            mem_avail = None
+            mem_free = 0
+            mem_buffers = 0
+            mem_cached = 0
+            with open("/proc/meminfo", "r", encoding="utf-8") as f:
                 for line in f:
                     parts = line.split()
                     if len(parts) >= 2:
-                        if parts[0] == "MemTotal:":
+                        key = parts[0]
+                        if key == "MemTotal:":
                             mem_total = int(parts[1])
-                        elif parts[0] == "MemAvailable:":
+                        elif key == "MemAvailable:":
                             mem_avail = int(parts[1])
+                        elif key == "MemFree:":
+                            mem_free = int(parts[1])
+                        elif key == "Buffers:":
+                            mem_buffers = int(parts[1])
+                        elif key == "Cached:":
+                            mem_cached = int(parts[1])
             if mem_total > 0:
-                ram_pct = int((mem_total - mem_avail) * 100 / mem_total)
+                if mem_avail is None:
+                    mem_avail = mem_free + mem_buffers + mem_cached
+                ram_pct = max(0, min(100, int((mem_total - mem_avail) * 100 / mem_total)))
                 ram_str = f"{ram_pct}%"
 
-        if os.path.exists("/proc/loadavg"):
-            with open("/proc/loadavg", "r") as f:
+        if hasattr(os, "getloadavg"):
+            load_str = f"{os.getloadavg()[0]:.2f}"
+        elif os.path.exists("/proc/loadavg"):
+            with open("/proc/loadavg", "r", encoding="utf-8") as f:
                 parts = f.read().split()
                 if parts:
                     load_str = parts[0]
@@ -250,50 +274,62 @@ def get_system_telemetry() -> tuple[str, str]:
     return ram_str, load_str
 
 
-def get_power_telemetry() -> str:
-    """Reads AC mains and Battery level safely from /sys/class/power_supply or pmset."""
+def _read_sysfs_text(path: str) -> str:
     try:
-        sys_power = "/sys/class/power_supply"
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def get_power_telemetry(sys_power: str = "/sys/class/power_supply") -> str:
+    """Reads AC mains and system Battery level safely from /sys/class/power_supply or pmset."""
+    try:
         if os.path.exists(sys_power):
             ac_online = False
-            bat_cap = -1
+            bat_caps = []
 
-            for dev in os.listdir(sys_power):
+            for dev in sorted(os.listdir(sys_power)):
                 dev_path = os.path.join(sys_power, dev)
                 if not os.path.isdir(dev_path):
                     continue
 
+                # Ignore peripheral batteries (wireless mice, keyboards, headsets, controllers)
+                scope = _read_sysfs_text(os.path.join(dev_path, "scope")).lower()
+                if scope == "device":
+                    continue
+
+                dev_type = _read_sysfs_text(os.path.join(dev_path, "type")).lower()
+
                 online_file = os.path.join(dev_path, "online")
-                if os.path.exists(online_file):
-                    try:
-                        with open(online_file, "r") as f:
-                            if f.read().strip() == "1":
-                                ac_online = True
-                    except Exception:
-                        pass
+                if (not dev_type or dev_type == "mains") and os.path.exists(online_file):
+                    if _read_sysfs_text(online_file) == "1":
+                        ac_online = True
 
                 cap_file = os.path.join(dev_path, "capacity")
-                if os.path.exists(cap_file):
-                    try:
-                        with open(cap_file, "r") as f:
-                            bat_cap = int(f.read().strip())
-                    except Exception:
-                        pass
+                if (not dev_type or dev_type == "battery") and os.path.exists(cap_file):
+                    cap_txt = _read_sysfs_text(cap_file)
+                    if cap_txt:
+                        try:
+                            bat_caps.append(max(0, min(100, int(cap_txt))))
+                        except ValueError:
+                            pass
 
-            if bat_cap >= 0:
+            if bat_caps:
+                bat_cap = round(sum(bat_caps) / len(bat_caps))
                 if ac_online:
                     cap_str = f" ({bat_cap}%)" if bat_cap < 100 else ""
-                    return f"{GREEN_PHOSPHOR}⚡ AC{cap_str}{RESET}"
+                    return f"{GREEN_PHOSPHOR}{ICON_PWR_AC}{cap_str}{RESET}"
                 else:
                     if bat_cap >= 50:
                         c = GREEN_PHOSPHOR
-                        icon = "🔋"
+                        icon = ICON_PWR_BAT
                     elif bat_cap >= 20:
                         c = AMBER_WARM
-                        icon = "🔋"
+                        icon = ICON_PWR_BAT
                     else:
                         c = RED_ALERT
-                        icon = "🪫"
+                        icon = ICON_PWR_LOW
                     return f"{icon} {c}{bat_cap}%{RESET}"
 
         if sys.platform == "darwin":
@@ -305,44 +341,79 @@ def get_power_telemetry() -> str:
                     is_ac = "AC Power" in res.stdout
                     if is_ac:
                         cap_str = f" ({cap}%)" if cap < 100 else ""
-                        return f"{GREEN_PHOSPHOR}⚡ AC{cap_str}{RESET}"
-                    c = GREEN_PHOSPHOR if cap >= 50 else (AMBER_WARM if cap >= 20 else RED_ALERT)
-                    return f"🔋 {c}{cap}%{RESET}"
+                        return f"{GREEN_PHOSPHOR}{ICON_PWR_AC}{cap_str}{RESET}"
+                    if cap >= 50:
+                        c = GREEN_PHOSPHOR
+                        icon = ICON_PWR_BAT
+                    elif cap >= 20:
+                        c = AMBER_WARM
+                        icon = ICON_PWR_BAT
+                    else:
+                        c = RED_ALERT
+                        icon = ICON_PWR_LOW
+                    return f"{icon} {c}{cap}%{RESET}"
     except Exception:
         pass
     return ""
 
 
-def get_git_info(cwd: str) -> tuple[str, bool]:
-    """Fast timeout-guarded git branch & dirty checker."""
+def _get_git_root_and_branch(cwd: str) -> tuple[str, str]:
+    """Fetches git top-level directory and current branch (or short SHA) in a single call."""
     if not cwd or not os.path.exists(cwd):
-        return "", False
+        return "", ""
     try:
         res = subprocess.run(
-            ["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"],
+            ["git", "-C", cwd, "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"],
             capture_output=True,
             text=True,
             timeout=0.6,
         )
         if res.returncode != 0:
-            return "", False
-        branch = res.stdout.strip()
-        if not branch:
-            return "", False
+            return "", ""
+        lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+        if len(lines) < 2:
+            return lines[0] if lines else "", ""
+        git_root, branch = lines[0], lines[1]
+        if branch == "HEAD":
+            sha_res = subprocess.run(
+                ["git", "-C", cwd, "rev-parse", "--short", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=0.4,
+            )
+            if sha_res.returncode == 0 and sha_res.stdout.strip():
+                branch = f"@{sha_res.stdout.strip()}"
+        return git_root, branch
+    except Exception:
+        return "", ""
 
+
+def get_git_info(cwd: str, known_branch: str = "") -> tuple[str, bool]:
+    """Fast timeout-guarded git branch & dirty checker that preserves branch if status times out."""
+    if not cwd or not os.path.exists(cwd):
+        return "", False
+    branch = known_branch
+    if not branch:
+        _, branch = _get_git_root_and_branch(cwd)
+    if not branch:
+        return "", False
+
+    dirty = False
+    try:
         status_res = subprocess.run(
             ["git", "-C", cwd, "status", "--porcelain"],
             capture_output=True,
             text=True,
             timeout=0.6,
         )
-        dirty = bool(status_res.stdout.strip())
-        return branch, dirty
+        if status_res.returncode == 0:
+            dirty = bool(status_res.stdout.strip())
     except Exception:
-        return "", False
+        pass
+    return branch, dirty
 
 
-def get_project_name(data: dict, cwd: str) -> str:
+def get_project_name(data: dict, cwd: str, git_root: str = "") -> str:
     """Determines the project name from telemetry JSON, git root, or cwd folder name."""
     try:
         if isinstance(data, dict):
@@ -350,19 +421,15 @@ def get_project_name(data: dict, cwd: str) -> str:
             if p_name:
                 return p_name
 
-        if cwd and os.path.exists(cwd):
-            res = subprocess.run(
-                ["git", "-C", cwd, "rev-parse", "--show-toplevel"],
-                capture_output=True,
-                text=True,
-                timeout=0.6,
-            )
-            if res.returncode == 0:
-                top_dir = res.stdout.strip()
-                if top_dir:
-                    return os.path.basename(top_dir)
+        if git_root:
+            return os.path.basename(git_root.rstrip(os.sep))
 
-            return os.path.basename(os.path.abspath(cwd))
+        if cwd and os.path.exists(cwd):
+            resolved_root, _ = _get_git_root_and_branch(cwd)
+            if resolved_root:
+                return os.path.basename(resolved_root.rstrip(os.sep))
+
+            return os.path.basename(os.path.abspath(cwd).rstrip(os.sep))
     except Exception:
         pass
     return ""
@@ -417,6 +484,17 @@ def _classify_model_family(text: str) -> str:
     return ""
 
 
+def _first_not_none(d: dict, *keys):
+    for k in keys:
+        if k in d and d[k] is not None:
+            return d[k]
+    return None
+
+
+def _has_valid_fraction(bucket) -> bool:
+    return isinstance(bucket, dict) and bucket.get("remaining_fraction") is not None
+
+
 # ─── Render Neuromancer Deck Telemetry ─────────────────────────────────────────
 def render_deck(data: dict) -> str:
     try:
@@ -424,7 +502,7 @@ def render_deck(data: dict) -> str:
             data = {}
 
         cols = safe_int(data.get("terminal_width"), 80)
-        
+
         # 1. State
         state = str(data.get("agent_state") or "idle").lower()
         if state == "idle":
@@ -463,17 +541,25 @@ def render_deck(data: dict) -> str:
         else:
             model_str = f"{CYAN}{BOLD}{ICON_MODEL} {model_name}{RESET}"
 
-        # 3. Project Name
+        # 3 & 4. Project Name & Git Branch (shared single rev-parse lookup)
         cwd = str(data.get("cwd") or "")
-        proj_name = get_project_name(data, cwd)
-        proj_str = f"{MAGENTA_NEON}{ICON_PROJ} {proj_name}{RESET}" if proj_name else ""
-
-        # 4. Git Branch
         vcs_obj = data.get("vcs") or {}
         vcs_branch = str(vcs_obj.get("branch") or "") if isinstance(vcs_obj, dict) else ""
         vcs_dirty = bool(vcs_obj.get("dirty", False)) if isinstance(vcs_obj, dict) else False
+
+        explicit_proj = str(
+            data.get("project_name") or data.get("project") or data.get("workspace_name") or ""
+        ).strip()
+        git_root = ""
+        detected_branch = ""
+        if cwd and (not explicit_proj or not vcs_branch):
+            git_root, detected_branch = _get_git_root_and_branch(cwd)
+
+        proj_name = explicit_proj or get_project_name(data, cwd, git_root=git_root)
+        proj_str = f"{MAGENTA_NEON}{ICON_PROJ} {proj_name}{RESET}" if proj_name else ""
+
         if not vcs_branch and cwd:
-            vcs_branch, vcs_dirty = get_git_info(cwd)
+            vcs_branch, vcs_dirty = get_git_info(cwd, known_branch=detected_branch)
 
         git_str = ""
         if vcs_branch:
@@ -505,13 +591,30 @@ def render_deck(data: dict) -> str:
         cw = data.get("context_window") or {}
         if not isinstance(cw, dict):
             cw = {}
-        ctx_rem = safe_float(cw.get("remaining_percentage"), 100.0)
-        ctx_used_pct = 100.0 - ctx_rem
-        in_t = safe_int(cw.get("total_input_tokens") or cw.get("input_tokens"), 0)
-        out_t = safe_int(cw.get("total_output_tokens") or cw.get("output_tokens"), 0)
-        ctx_size = safe_int(cw.get("context_window_size") or cw.get("max_tokens") or cw.get("token_limit"), 0)
-        fallback_used = in_t if in_t > 0 else (int(ctx_size * (ctx_used_pct / 100.0)) if ctx_size > 0 and ctx_used_pct > 0 else 0)
-        ctx_used = safe_int(cw.get("used_tokens") or cw.get("current_usage"), fallback_used)
+
+        in_t = safe_int(_first_not_none(cw, "total_input_tokens", "input_tokens"), 0)
+        out_t = safe_int(_first_not_none(cw, "total_output_tokens", "output_tokens"), 0)
+        ctx_size = safe_int(_first_not_none(cw, "context_window_size", "max_tokens", "token_limit"), 0)
+
+        rem_raw = cw.get("remaining_percentage")
+        used_pct_raw = cw.get("used_percentage")
+        explicit_used_raw = _first_not_none(cw, "used_tokens", "current_usage")
+
+        if rem_raw is not None:
+            ctx_used_pct = max(0.0, min(100.0, 100.0 - safe_float(rem_raw, 100.0)))
+        elif used_pct_raw is not None:
+            ctx_used_pct = max(0.0, min(100.0, safe_float(used_pct_raw, 0.0)))
+        elif explicit_used_raw is not None and ctx_size > 0:
+            ctx_used_pct = max(0.0, min(100.0, safe_int(explicit_used_raw, 0) * 100.0 / ctx_size))
+        else:
+            ctx_used_pct = 0.0
+
+        if explicit_used_raw is not None:
+            ctx_used = safe_int(explicit_used_raw, 0)
+        elif ctx_size > 0 and (rem_raw is not None or used_pct_raw is not None):
+            ctx_used = int(round(ctx_size * (ctx_used_pct / 100.0)))
+        else:
+            ctx_used = in_t
 
         gauge_len = 8 if cols >= 120 else 6
         ctx_gauge = make_amber_gauge("CTX", ctx_used_pct, length=gauge_len, is_usage=True)
@@ -553,7 +656,7 @@ def render_deck(data: dict) -> str:
         if is_argon:
             # Check Argon-specific buckets first
             for k, b in quota_data.items():
-                if not isinstance(b, dict):
+                if not _has_valid_fraction(b):
                     continue
                 k_lower = k.lower()
                 if "argon" in k_lower:
@@ -567,32 +670,30 @@ def render_deck(data: dict) -> str:
         elif is_3p:
             # Third-party model check
             for k, b in quota_data.items():
-                if not isinstance(b, dict):
+                if not _has_valid_fraction(b):
                     continue
                 k_lower = k.lower()
-                if "3p" in k_lower or "third_party" in k_lower:
-                    if "5h" in k_lower:
+                if any(tok in k_lower for tok in ("3p", "third_party", "claude", "opus", "sonnet", "gpt")):
+                    if "5h" in k_lower or "rolling" in k_lower or "short" in k_lower:
                         found_5h = ("3P 5H" if cols >= 120 else "5H", b)
-                    elif "week" in k_lower or "7d" in k_lower:
+                    elif "week" in k_lower or "7d" in k_lower or "wk" in k_lower:
                         found_wk = ("3P 7D" if cols >= 120 else "7D", b)
 
         # Fallback to standard Gemini buckets if not found
         if not found_5h:
             g_5h = quota_data.get("gemini-5h")
-            if isinstance(g_5h, dict):
+            if _has_valid_fraction(g_5h):
                 found_5h = ("5H", g_5h)
 
         if not found_wk:
             g_wk = quota_data.get("gemini-weekly")
-            if isinstance(g_wk, dict):
+            if _has_valid_fraction(g_wk):
                 found_wk = ("7D", g_wk)
 
         # Dynamic heuristic match for remaining unmatched buckets
         if not found_5h or not found_wk:
             for k, b in quota_data.items():
-                if not isinstance(b, dict):
-                    continue
-                if b.get("remaining_fraction") is None:
+                if not _has_valid_fraction(b):
                     continue
                 k_lower = k.lower()
                 if not found_5h and ("5h" in k_lower or "short" in k_lower):
@@ -616,25 +717,26 @@ def render_deck(data: dict) -> str:
         # Dynamic fallback: if no standard buckets matched, render up to 2 arbitrary buckets
         if not quota_parts and quota_data:
             for k, b_data in quota_data.items():
-                if not isinstance(b_data, dict):
+                if not _has_valid_fraction(b_data):
                     continue
-                frac = b_data.get("remaining_fraction")
-                if frac is not None:
-                    val = safe_float(frac, -1.0)
-                    if val >= 0:
-                        pct = val * 100.0
-                        r_sec = safe_float(b_data.get("reset_in_seconds"), -1.0)
-                        raw_lbl = k.upper().replace("_", " ").replace("-", " ")
-                        lbl = raw_lbl[:8].strip()
-                        quota_parts.append(make_amber_gauge(lbl, pct, reset_sec=r_sec, length=6))
-                        if len(quota_parts) >= 2:
-                            break
+                val = safe_float(b_data.get("remaining_fraction"), -1.0)
+                if val >= 0:
+                    pct = val * 100.0
+                    r_sec = safe_float(b_data.get("reset_in_seconds"), -1.0)
+                    raw_lbl = k.upper().replace("_", " ").replace("-", " ")
+                    lbl = raw_lbl[:8].strip()
+                    quota_parts.append(make_amber_gauge(lbl, pct, reset_sec=r_sec, length=6))
+                    if len(quota_parts) >= 2:
+                        break
 
-        # 8. System Resources Badge
-        ram_str, load_str = get_system_telemetry()
+        # 8. System Resources Badge (only collect when terminal is wide enough)
         sys_badge = ""
-        if ram_str and load_str and cols >= 120:
-            sys_badge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}SYS{RESET} ram:{ram_str} ld:{load_str}{BRACKET_COLOR}]{RESET}"
+        if cols >= 120:
+            ram_str, load_str = get_system_telemetry()
+            if ram_str and load_str:
+                sys_badge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}SYS{RESET} ram:{ram_str} ld:{load_str}{BRACKET_COLOR}]{RESET}"
+            elif load_str:
+                sys_badge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}SYS{RESET} ld:{load_str}{BRACKET_COLOR}]{RESET}"
 
         # 9. Tasks / Subagents / Sandbox
         task_cnt = safe_int(data.get("task_count"), 0)
@@ -653,11 +755,12 @@ def render_deck(data: dict) -> str:
         if deck_status and cols >= 140:
             deck_badge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}DECK{RESET} {' '.join(deck_status)}{BRACKET_COLOR}]{RESET}"
 
-        # 10. Power / Battery Badge
-        pwr_str = get_power_telemetry()
+        # 10. Power / Battery Badge (only collect when terminal is wide enough)
         pwr_badge = ""
-        if pwr_str and cols >= 150:
-            pwr_badge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}PWR{RESET} {pwr_str}{BRACKET_COLOR}]{RESET}"
+        if cols >= 150:
+            pwr_str = get_power_telemetry()
+            if pwr_str:
+                pwr_badge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}PWR{RESET} {pwr_str}{BRACKET_COLOR}]{RESET}"
 
         sep = f" {FRAME_COLOR}·{RESET} "
         dash_sep = f" {FRAME_COLOR}──{RESET} "
@@ -666,7 +769,7 @@ def render_deck(data: dict) -> str:
         if cols >= 100:
             # 2-Line Standard Layout
             row1 = f"{FRAME_COLOR}┌─{RESET} " + sep.join(row1_parts)
-            
+
             row2_parts = [ctx_section]
             if quota_parts:
                 row2_parts.append(dash_sep.join(quota_parts))
@@ -676,7 +779,7 @@ def render_deck(data: dict) -> str:
                 row2_parts.append(deck_badge)
             if pwr_badge:
                 row2_parts.append(pwr_badge)
-                
+
             row2 = f"{FRAME_COLOR}└─{RESET} " + dash_sep.join(row2_parts)
             return f"{row1}\n{row2}"
 
@@ -685,14 +788,8 @@ def render_deck(data: dict) -> str:
             line1 = f"{FRAME_COLOR}┌─{RESET} " + sep.join(row1_parts)
             line2 = f"{FRAME_COLOR}├─{RESET} {ctx_section}"
 
-            line3_parts = []
             if quota_parts:
-                line3_parts.append(dash_sep.join(quota_parts))
-            if sys_badge:
-                line3_parts.append(sys_badge)
-
-            if line3_parts:
-                line3 = f"{FRAME_COLOR}└─{RESET} " + dash_sep.join(line3_parts)
+                line3 = f"{FRAME_COLOR}└─{RESET} " + dash_sep.join(quota_parts)
                 return f"{line1}\n{line2}\n{line3}"
             else:
                 line2_alt = f"{FRAME_COLOR}└─{RESET} {ctx_section}"
@@ -711,19 +808,21 @@ def main():
             if input_text.strip():
                 decoder = json.JSONDecoder()
                 idx = 0
+                n = len(input_text)
                 last_data = None
-                while idx < len(input_text):
+                while idx < n:
+                    while idx < n and input_text[idx].isspace():
+                        idx += 1
+                    if idx >= n:
+                        break
                     try:
-                        input_text_slice = input_text[idx:].lstrip()
-                        if not input_text_slice:
-                            break
-                        data, end_idx = decoder.raw_decode(input_text_slice)
+                        data, end_idx = decoder.raw_decode(input_text, idx)
                         if isinstance(data, dict):
                             last_data = data
-                        idx += len(input_text[idx:]) - len(input_text_slice) + end_idx
+                        idx = end_idx
                     except json.JSONDecodeError:
                         break
-                
+
                 if last_data:
                     print(render_deck(last_data))
                     return

@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-11-30
+
+### Added
+- **Zero-Dependency Test Suite**: Added `tests/test_status.py` (13 `unittest` cases) covering path shortening, peripheral battery filtering, dual-battery averaging, Git timeout resilience, compaction context ratios, Argon/3P quota matching, malformed payloads, narrow layouts, and multi-JSON streaming.
+- **Reproducible Screenshot Generator**: Added `scripts/generate_screenshots.py` (headless Chromium + Pillow) and 4 fresh 2x retina screenshots (`preview.png`, `02-orchestrator.png`, `03-narrow.png`, `04-themes.png`).
+
+### Changed
+- **README Rewrite**: Rewrote `README.md` in a clean, human, screenshot-led style (matching TagDeck), removing emoji clutter and replacing the outdated v1.0.0 preview image.
+- **Installer Reliability (`install.sh`)**: Fixed `curl | bash` remote installation by downloading `status.py` from GitHub when not present locally, and replaced the optional `jq` step with an atomic Python 3 updater for `settings.json`.
+- **Telemetry Performance**: Combined Git root + branch lookup into one `rev-parse` call, used `os.getloadavg()` (Linux + macOS), gated `SYS`/`PWR` collection by terminal width, and switched `main()` to offset-based `raw_decode()`.
+
+### Fixed
+- **Peripheral Battery Filtering**: Ignored `scope == Device` wireless peripherals in `/sys/class/power_supply`, enforced `Mains`/`Battery` types, averaged dual system batteries, and wired power icons into the `unicode`/`nerd`/`ascii` themes.
+- **Context & Quota Edge Cases**: Derived `CTX` percentage when `remaining_percentage` is omitted, preferred percentage-based estimate over cumulative `total_input_tokens` after compaction, preserved branch names when `git status` times out, handled detached `HEAD` short SHAs, fixed `shorten_path()` trailing-slash and sibling-home bugs, and matched `claude`/`opus`/`sonnet`/`gpt` 3P quota keys.
+
 ## [1.4.1] - 2026-11-22
 
 ### Fixed

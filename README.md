@@ -1,41 +1,70 @@
-# ⚡ Neuromancer
+# Neuromancer
 
-> **High-Density Cyberpunk Onyx Telemetry Deck & Statusline for Antigravity CLI**
+**For people who live in Antigravity CLI and want to know where their session stands at a glance.**
 
-![Neuromancer Cyberpunk Telemetry HUD](assets/preview.png)
+You're forty minutes deep into a refactor. Somewhere along the way your context window crept past 80%, your 5-hour quota is about to hit the wall, you're not sure if you're on `main` or a feature branch, and you forgot you switched into Orchestrator mode two tasks ago.
 
-**Neuromancer** upgrades your `antigravity-cli` statusline into a high-density, crash-proof **Onyx Deck HUD** equipped with dynamic Cyberpunk Amber indicator gauges, fail-safe Python execution, dual-quota refresh timers, and automatic laptop battery/AC diagnostics.
+Neuromancer is a quiet, fast statusline that puts the whole picture at the bottom of your terminal. Two lines on a normal screen, three on a narrow split. No patched fonts required, no third-party packages, and nothing that can crash your prompt.
 
----
+Free and open source, for **Linux and macOS**.
 
-## 🔥 Features
-
-- **⚡ Fail-Safe Python Engine:** Pure Python 3 with type-safe numeric guards. Zero crashes from missing JSON attributes, `null` fields, `'N/A'` string values, or session resumptions.
-- **📊 Context Window Ratio & Token Stats:** Displays exact context ceiling (`132k / 1M`) along with input/output token breakdowns (`(↑120k ↓12k)`).
-- **📐 Responsive Adaptive HUD:** Maintains a 2-line deck (`┌─` / `└─`) on standard screens and automatically wraps into a 3-line tree (`┌─` / `├─` / `└─`) on narrow terminals (<100 cols) so stats are never clipped.
-- **▰▰▰ Cyberpunk Amber Gauges:** Dynamic 3-tier Amber indicator bars for Context Window usage and Model Quotas (`5H` and `7D`).
-- **⌛ Accurate Dual-Quota Timers & Gemini 4 Argon Support:** Correctly tracks both your short-term 5-hour rolling rate limit (**`5H`**) and weekly quota (**`7D`**), with dedicated dynamic bucket resolution for **Gemini 4 Argon** separate weekly allowances (`[ARGON 7D]`), third-party models (`3P`), and custom backend pools.
-- **🧠 Orchestrator & Executor Telemetry:** Displays both the active **Orchestrator (Planner)** and **Executor** models (`⚡ Orch: ... → Exec: ...`) in Orchestrator mode, with accurate quota bucket resolution across Gemini, Argon, and 3P (Claude Opus/Sonnet, GPT-OSS) pairings.
-- **🔋 Laptop Power Diagnostics:** Auto-detects AC mains vs battery percentage (`[PWR ⚡ AC]` / `[PWR 🔋 75%]`), hiding automatically on desktop machines.
-- **📦 Project Telemetry Badge:** Auto-detects project workspace from telemetry JSON, Git repository root, or directory fallback (`📦 neuromancer`).
-- **🖥️ Onyx Deck Framework:** Matrix Cyan accents, dirty Git indicators, and real-time CPU load & RAM diagnostics.
-- **✨ 3-Tier Icon Themes (Zero Font Dependencies):** Universal `unicode` mode by default (`📁`, `💬`, `📦`, `⚡`) requiring zero patched fonts, with optional `nerd` mode (``, `󰍪`) and `ascii` mode (`»`, `#`).
-- **🚀 1-Step Installation:** Auto-configures `~/.gemini/antigravity-cli/settings.json`.
+![Neuromancer running in a standard Antigravity CLI session](assets/preview.png)
 
 ---
 
-## ⚙️ Configuration & Icon Themes
+## What it feels like
 
-Neuromancer is 100% zero-tofu out of the box. You can customize the icon theme via the `NEUROMANCER_ICONS` environment variable or `~/.config/neuromancer/config.json`:
+**Know your context before it sneaks up on you.** See how full your context window is as both a gauge and an exact token count (`180k / 1M`), along with input and output totals. It stays calm amber while you have room, shifts warm past halfway, and turns red past 80% — and it stays honest after compaction instead of getting fooled by cumulative session tokens.
+
+**Both quotas, both timers.** Tracks your rolling 5-hour limit and your 7-day allowance side by side, with countdowns to reset. Switch from standard Gemini to Gemini 4 Argon or a third-party model like Claude or GPT, and it follows the right quota buckets automatically.
+
+**See both halves of Orchestrator mode.** When you're running a planner and an executor together, Neuromancer shows both models (`Orch: ... → Exec: ...`) right in the bar, shortening the names automatically when your terminal gets tight.
+
+![Orchestrator mode showing planner and executor models with Argon quotas](assets/02-orchestrator.png)
+
+**Fits the window you actually have.** Wide monitor? You get two crisp lines with system RAM, CPU load, active tasks and subagents, sandbox state, and laptop battery or AC power. Narrow split under 100 columns? It folds cleanly into a three-line layout so nothing wraps into garbage.
+
+![Three-line responsive layout in a narrow terminal split](assets/03-narrow.png)
+
+**Your repo, without the lag.** Shows your project name, current Git branch (or short commit hash on a detached HEAD), and a dirty marker when you have uncommitted changes — without stalling your terminal on large repositories.
+
+**Laptop-aware, desktop-quiet.** On a laptop, it shows whether you're on AC power or battery percentage (averaging dual batteries if you have them). On a desktop — even with a wireless mouse or headset plugged in — it stays out of the way.
+
+**Works in any terminal, out of the box.** Uses standard Unicode symbols by default so you never see missing-glyph boxes on a fresh machine. Prefer Nerd Fonts, or plain ASCII over SSH? Switch it in one line.
+
+![Unicode, Nerd Font, and ASCII icon themes side by side](assets/04-themes.png)
+
+---
+
+## Get Neuromancer
+
+Install in one step (copies the engine to `~/.antigravity/` and wires up `~/.gemini/antigravity-cli/settings.json`):
 
 ```bash
-# Set in your ~/.bashrc or ~/.zshrc:
-export NEUROMANCER_ICONS="unicode"  # Default: universal standard emojis (📁, 💬, 📦, ⚡)
-# export NEUROMANCER_ICONS="nerd"    # For riced setups with patched Nerd Fonts v3 (, 󰍪)
-# export NEUROMANCER_ICONS="ascii"   # Minimal plain ASCII/symbols (», #, git:)
+curl -fsSL https://raw.githubusercontent.com/CountZero-ono/neuromancer/main/install.sh | bash
 ```
 
-Or via JSON configuration (`~/.config/neuromancer/config.json`):
+Or clone and install locally:
+
+```bash
+git clone https://github.com/CountZero-ono/neuromancer.git
+cd neuromancer
+bash ./install.sh
+```
+
+---
+
+## Make it yours
+
+Pick an icon theme with an environment variable in your `~/.bashrc` or `~/.zshrc`:
+
+```bash
+export NEUROMANCER_ICONS="unicode"  # Default: standard symbols, works everywhere
+# export NEUROMANCER_ICONS="nerd"   # For terminals with patched Nerd Fonts v3
+# export NEUROMANCER_ICONS="ascii"  # Plain text symbols for minimal or SSH sessions
+```
+
+Or save it in `~/.config/neuromancer/config.json`:
 
 ```json
 {
@@ -43,37 +72,35 @@ Or via JSON configuration (`~/.config/neuromancer/config.json`):
 }
 ```
 
+### Reading the gauges
+
+| State | Quota Remaining | Context Used | Color |
+| :--- | :--- | :--- | :--- |
+| **Healthy** | `> 50%` | `< 50%` | Bright Amber (`ANSI 214`) |
+| **Warning** | `20% – 50%` | `50% – 80%` | Warm Amber (`ANSI 208`) |
+| **Critical** | `< 20%` | `> 80%` | Crimson Red (`ANSI 196`) |
+
 ---
 
-## 💻 Installation
+## Why pure Python, with zero dependencies?
 
-Run this single command in your terminal:
+On purpose. A statusline runs on every turn of your session. It shouldn't need a virtual environment, a package manager, a Nerd Font install, or luck when a telemetry field comes back `null` or `"N/A"`. Pure Python 3 starts fast, reads your machine's stats directly, and falls back cleanly no matter what gets piped into it.
+
+---
+
+## For developers
+
+Everything lives in [status.py](status.py) and [install.sh](install.sh). Release history is in [CHANGELOG.md](CHANGELOG.md).
+
+<details>
+<summary>Run the test suite</summary>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CountZero-ono/neuromancer/main/install.sh | bash
+python3 -m unittest discover -s tests -v
 ```
 
-Or install manually:
+</details>
 
-```bash
-git clone https://github.com/CountZero-ono/neuromancer.git
-cd neuromancer
-chmod +x install.sh && ./install.sh
-```
+## License
 
----
-
-## 🎨 Color Palette & Gauge Indicators
-
-| Indicator | Remaining % | Color Theme |
-| :--- | :--- | :--- |
-| **High Quota / Low Ctx** | `> 50%` | **Bright Cyber Amber** (`#ffb000` / ANSI 214) |
-| **Medium Quota / Ctx** | `20% – 50%` | **Warm Amber-Orange** (`#ff8700` / ANSI 208) |
-| **Critical Quota / Ctx** | `< 20%` | **Crimson Alert** (`#ff0055` / ANSI 197) |
-| **Empty Gauge Shadow** | `0%` | **Deep Slate Shadow** (`#3a3d4a` / ANSI 238) |
-
----
-
-## 📄 License
-
-MIT © Fuad Babaev
+Free and open source under the MIT License.
