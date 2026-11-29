@@ -495,6 +495,29 @@ def _has_valid_fraction(bucket) -> bool:
     return isinstance(bucket, dict) and bucket.get("remaining_fraction") is not None
 
 
+def _extract_used_tokens(val):
+    """Extracts a non-negative integer token count from an int/str or current_usage dict."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, dict):
+        for key in ("used_tokens", "total_tokens"):
+            if key in val and val[key] is not None:
+                parsed = _extract_used_tokens(val[key])
+                if parsed is not None:
+                    return parsed
+        parts = [
+            _extract_used_tokens(val.get(k))
+            for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+        ]
+        valid = [p for p in parts if p is not None]
+        return sum(valid) if valid else None
+    try:
+        n = int(val)
+        return n if n >= 0 else None
+    except (ValueError, TypeError):
+        return None
+
+
 # ─── Render Neuromancer Deck Telemetry ─────────────────────────────────────────
 def render_deck(data: dict) -> str:
     try:
@@ -598,20 +621,24 @@ def render_deck(data: dict) -> str:
 
         rem_raw = cw.get("remaining_percentage")
         used_pct_raw = cw.get("used_percentage")
-        explicit_used_raw = _first_not_none(cw, "used_tokens", "current_usage")
+        explicit_used = _extract_used_tokens(cw.get("used_tokens"))
+        if explicit_used is None:
+            explicit_used = _extract_used_tokens(cw.get("current_usage"))
 
-        if rem_raw is not None:
-            ctx_used_pct = max(0.0, min(100.0, 100.0 - safe_float(rem_raw, 100.0)))
-        elif used_pct_raw is not None:
-            ctx_used_pct = max(0.0, min(100.0, safe_float(used_pct_raw, 0.0)))
-        elif explicit_used_raw is not None and ctx_size > 0:
-            ctx_used_pct = max(0.0, min(100.0, safe_int(explicit_used_raw, 0) * 100.0 / ctx_size))
+        rem_pct = safe_float(rem_raw, -1.0)
+        used_pct = safe_float(used_pct_raw, -1.0)
+        if rem_pct >= 0.0:
+            ctx_used_pct = max(0.0, min(100.0, 100.0 - rem_pct))
+        elif used_pct >= 0.0:
+            ctx_used_pct = max(0.0, min(100.0, used_pct))
+        elif explicit_used is not None and ctx_size > 0:
+            ctx_used_pct = max(0.0, min(100.0, explicit_used * 100.0 / ctx_size))
         else:
             ctx_used_pct = 0.0
 
-        if explicit_used_raw is not None:
-            ctx_used = safe_int(explicit_used_raw, 0)
-        elif ctx_size > 0 and (rem_raw is not None or used_pct_raw is not None):
+        if explicit_used is not None and (explicit_used > 0 or (ctx_used_pct == 0.0 and in_t == 0)):
+            ctx_used = explicit_used
+        elif ctx_size > 0 and ctx_used_pct > 0.0:
             ctx_used = int(round(ctx_size * (ctx_used_pct / 100.0)))
         else:
             ctx_used = in_t

@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-11-30
+
+### Fixed
+- **Context Token Ratio Showing `0 / 1M` With `current_usage` Object**: Added `_extract_used_tokens()` in `status.py` to properly parse nested `current_usage` dictionaries (`input_tokens + cache_read_input_tokens + cache_creation_input_tokens`) and ignore non-numeric `"N/A"` values instead of falling back to `0`. Added regression tests in `tests/test_status.py`.
+
 ## [1.5.0] - 2026-11-30
 
 ### Added

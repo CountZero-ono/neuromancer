@@ -133,6 +133,42 @@ class TestContextAndQuotas(unittest.TestCase):
         self.assertIn("40%", out)
         self.assertIn("400k / 1M", out)
 
+    def test_current_usage_dict_extracts_live_tokens_not_zero(self):
+        payload = {
+            "terminal_width": 130,
+            "model": {"display_name": "Gemini 4 Neon"},
+            "context_window": {
+                "remaining_percentage": 86,
+                "context_window_size": 1_000_000,
+                "total_input_tokens": 137_400,
+                "total_output_tokens": 59_500,
+                "current_usage": {
+                    "input_tokens": 37_400,
+                    "cache_read_input_tokens": 100_000,
+                    "output_tokens": 2_000,
+                },
+            },
+        }
+        out = strip_ansi(status.render_deck(payload))
+        self.assertIn("137.4k / 1M", out)
+        self.assertNotIn("0 / 1M", out)
+
+    def test_current_usage_empty_dict_or_na_falls_back_cleanly(self):
+        payload = {
+            "terminal_width": 130,
+            "model": {"display_name": "Gemini 4 Neon"},
+            "context_window": {
+                "remaining_percentage": "N/A",
+                "context_window_size": 1_000_000,
+                "total_input_tokens": 137_400,
+                "total_output_tokens": 59_500,
+                "current_usage": {},
+            },
+        }
+        out = strip_ansi(status.render_deck(payload))
+        self.assertIn("137.4k / 1M", out)
+        self.assertNotIn("0 / 1M", out)
+
     def test_3p_claude_bucket_preferred_over_gemini_fallback(self):
         payload = {
             "terminal_width": 130,
