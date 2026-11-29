@@ -1,10 +1,10 @@
 # Neuromancer
 
-**For people who live in Antigravity CLI and want to know where their session stands at a glance.**
+**For people who live in Antigravity CLI or Claude Code and want to know where their session stands at a glance.**
 
 You're forty minutes deep into a refactor. Somewhere along the way your context window crept past 80%, your 5-hour quota is about to hit the wall, you're not sure if you're on `main` or a feature branch, and you forgot you switched into Orchestrator mode two tasks ago.
 
-Neuromancer is a quiet, fast statusline that puts the whole picture at the bottom of your terminal. Two lines on a normal screen, three on a narrow split. No patched fonts required, no third-party packages, and nothing that can crash your prompt.
+Neuromancer is a quiet, fast statusline that puts the whole picture at the bottom of your terminal. Two lines on a normal screen, three on a narrow split. Works with **Antigravity CLI** and **Claude Code**. No patched fonts required, no third-party packages, and nothing that can crash your prompt.
 
 Free and open source, for **Linux and macOS**.
 
@@ -38,10 +38,23 @@ Free and open source, for **Linux and macOS**.
 
 ## Get Neuromancer
 
-Install in one step (copies the engine to `~/.antigravity/` and wires up `~/.gemini/antigravity-cli/settings.json`):
+**With Homebrew (macOS & Linux):**
 
 ```bash
+brew install CountZero-ono/tap/neuromancer
+```
+
+**Or install directly in one step** (copies the engine to `~/.antigravity/` and wires up your CLI settings):
+
+```bash
+# Antigravity CLI (default):
 curl -fsSL https://raw.githubusercontent.com/CountZero-ono/neuromancer/main/install.sh | bash
+
+# Claude Code:
+curl -fsSL https://raw.githubusercontent.com/CountZero-ono/neuromancer/main/install.sh | bash -s -- --claude
+
+# Both Antigravity CLI and Claude Code:
+curl -fsSL https://raw.githubusercontent.com/CountZero-ono/neuromancer/main/install.sh | bash -s -- --all
 ```
 
 Or clone and install locally:
@@ -49,7 +62,7 @@ Or clone and install locally:
 ```bash
 git clone https://github.com/CountZero-ono/neuromancer.git
 cd neuromancer
-bash ./install.sh
+./install.sh          # or ./install.sh --claude / --all
 ```
 
 ---

@@ -1,13 +1,34 @@
 #!/bin/bash
-# Neuromancer — 1-Step Installer Script for Antigravity CLI
+# Neuromancer — 1-Step Installer Script for Antigravity CLI & Claude Code
+# Usage: ./install.sh [--agy | --claude | --all]
 set -euo pipefail
 
 TARGET_DIR="$HOME/.antigravity"
-SETTINGS_FILE="$HOME/.gemini/antigravity-cli/settings.json"
+AGY_SETTINGS="$HOME/.gemini/antigravity-cli/settings.json"
+CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 REPO_RAW_URL="https://raw.githubusercontent.com/CountZero-ono/neuromancer/main/status.py"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 
-echo "⚡ Installing Neuromancer Cyberpunk Statusline HUD..."
+CONFIGURE_AGY=1
+CONFIGURE_CLAUDE=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --claude)
+      CONFIGURE_AGY=0
+      CONFIGURE_CLAUDE=1
+      ;;
+    --all)
+      CONFIGURE_AGY=1
+      CONFIGURE_CLAUDE=1
+      ;;
+    --agy)
+      CONFIGURE_AGY=1
+      ;;
+  esac
+done
+
+echo "⚡ Installing Neuromancer Telemetry Statusline..."
 
 # Create target directory
 mkdir -p "$TARGET_DIR"
@@ -33,25 +54,35 @@ exec python3 "$HOME/.antigravity/status.py" "$@"
 EOF
 chmod +x "$TARGET_DIR/statusline.sh"
 
-# Ensure settings.json points to statusline.sh
-if [ -f "$SETTINGS_FILE" ]; then
-  echo "🔧 Verifying $SETTINGS_FILE statusLine configuration..."
-  python3 - "$SETTINGS_FILE" "$TARGET_DIR/statusline.sh" << 'PYEOF'
+update_json_settings() {
+  local settings_path="$1"
+  local mode="$2"
+  mkdir -p "$(dirname "$settings_path")"
+  python3 - "$settings_path" "$TARGET_DIR/statusline.sh" "$mode" << 'PYEOF'
 import json
 import os
 import sys
 import tempfile
 
-settings_path, cmd = sys.argv[1], sys.argv[2]
-with open(settings_path, "r", encoding="utf-8") as f:
-    cfg = json.load(f)
-if not isinstance(cfg, dict):
-    cfg = {}
+settings_path, cmd, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+cfg = {}
+if os.path.exists(settings_path):
+    with open(settings_path, "r", encoding="utf-8") as f:
+        loaded = json.load(f)
+        if isinstance(loaded, dict):
+            cfg = loaded
+
 sl = cfg.get("statusLine")
 if not isinstance(sl, dict):
     sl = {}
-sl["command"] = cmd
-sl["enabled"] = True
+
+if mode == "claude":
+    sl["type"] = "command"
+    sl["command"] = cmd
+else:
+    sl["command"] = cmd
+    sl["enabled"] = True
+
 cfg["statusLine"] = sl
 fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(settings_path), suffix=".tmp")
 try:
@@ -64,7 +95,19 @@ except Exception:
         os.unlink(tmp_path)
     raise
 PYEOF
+}
+
+if [ "$CONFIGURE_AGY" -eq 1 ] && [ -f "$AGY_SETTINGS" ]; then
+  echo "🔧 Configuring Antigravity CLI ($AGY_SETTINGS)..."
+  update_json_settings "$AGY_SETTINGS" "agy"
+fi
+
+if [ "$CONFIGURE_CLAUDE" -eq 1 ]; then
+  echo "🔧 Configuring Claude Code ($CLAUDE_SETTINGS)..."
+  update_json_settings "$CLAUDE_SETTINGS" "claude"
 fi
 
 echo "✅ Neuromancer installed successfully!"
-echo "Enjoy your Cyberpunk Onyx Telemetry Deck!"
+if [ "$CONFIGURE_CLAUDE" -eq 0 ] && [ -d "$HOME/.claude" ]; then
+  echo "Tip: Run './install.sh --claude' (or '--all') to also enable Neuromancer in Claude Code."
+fi

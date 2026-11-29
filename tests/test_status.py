@@ -169,6 +169,34 @@ class TestContextAndQuotas(unittest.TestCase):
         self.assertIn("137.4k / 1M", out)
         self.assertNotIn("0 / 1M", out)
 
+    def test_claude_code_payload_workspace_session_and_cost(self):
+        payload = {
+            "terminal_width": 130,
+            "session_id": "cc88a12b-9901",
+            "model": {"id": "claude-opus-4-1", "display_name": "Opus 4.1"},
+            "workspace": {
+                "current_dir": "/tmp/claude-demo/sub",
+                "project_dir": "/tmp/claude-demo",
+            },
+            "cost": {"total_cost_usd": 0.42},
+            "context_window": {
+                "total_input_tokens": 25_000,
+                "total_output_tokens": 4_500,
+                "context_window_size": 200_000,
+                "used_percentage": 18,
+                "current_usage": {
+                    "input_tokens": 12_000,
+                    "cache_read_input_tokens": 24_000,
+                },
+            },
+        }
+        out = strip_ansi(status.render_deck(payload))
+        self.assertIn("Opus 4.1", out)
+        self.assertIn("claude-demo", out)
+        self.assertIn("cc88a12b", out)
+        self.assertIn("36k / 200k", out)
+        self.assertIn("COST $0.42", out)
+
     def test_3p_claude_bucket_preferred_over_gemini_fallback(self):
         payload = {
             "terminal_width": 130,

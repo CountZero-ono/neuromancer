@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-11-30
+
+### Added
+- **Claude Code `statusLine` Compatibility**: Added native support for Claude Code's stdin telemetry JSON (`workspace.current_dir`, `workspace.project_dir`, `session_id`, and `[COST $X.XX]` badge from `cost.total_cost_usd`).
+- **Installer CLI Targets (`install.sh`)**: Added `--claude` and `--all` flags to atomically configure `~/.claude/settings.json` alongside Antigravity CLI's `settings.json`.
+- **Homebrew Tap Support**: Documented `brew install CountZero-ono/tap/neuromancer` for macOS and Linux users.
+
 ## [1.5.1] - 2026-11-30
 
 ### Fixed

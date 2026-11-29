@@ -564,8 +564,9 @@ def render_deck(data: dict) -> str:
         else:
             model_str = f"{CYAN}{BOLD}{ICON_MODEL} {model_name}{RESET}"
 
-        # 3 & 4. Project Name & Git Branch (shared single rev-parse lookup)
-        cwd = str(data.get("cwd") or "")
+        # 3 & 4. Project Name & Git Branch (supports Antigravity CLI & Claude Code workspace schema)
+        ws_obj = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
+        cwd = str(data.get("cwd") or ws_obj.get("current_dir") or ws_obj.get("project_dir") or "")
         vcs_obj = data.get("vcs") or {}
         vcs_branch = str(vcs_obj.get("branch") or "") if isinstance(vcs_obj, dict) else ""
         vcs_dirty = bool(vcs_obj.get("dirty", False)) if isinstance(vcs_obj, dict) else False
@@ -573,6 +574,8 @@ def render_deck(data: dict) -> str:
         explicit_proj = str(
             data.get("project_name") or data.get("project") or data.get("workspace_name") or ""
         ).strip()
+        if not explicit_proj and ws_obj.get("project_dir"):
+            explicit_proj = os.path.basename(str(ws_obj.get("project_dir")).rstrip(os.sep))
         git_root = ""
         detected_branch = ""
         if cwd and (not explicit_proj or not vcs_branch):
@@ -595,8 +598,8 @@ def render_deck(data: dict) -> str:
         cwd_short = shorten_path(cwd, max_len=cwd_len)
         cwd_str = f"{BRACKET_COLOR}{ICON_DIR} {cwd_short}{RESET}" if cwd_short else ""
 
-        # 6. Conversation ID
-        conv_id = str(data.get("conversation_id") or "")
+        # 6. Conversation / Session ID
+        conv_id = str(data.get("conversation_id") or data.get("session_id") or "")
         conv_str = f"{FRAME_COLOR}{ICON_CONV} {conv_id[:8]}{RESET}" if conv_id else ""
 
         # Assemble Header Parts
@@ -756,6 +759,15 @@ def render_deck(data: dict) -> str:
                     if len(quota_parts) >= 2:
                         break
 
+        # 7b. Session Cost Badge (Claude Code / API-billed payloads)
+        cost_badge = ""
+        cost_obj = data.get("cost")
+        if isinstance(cost_obj, dict):
+            cost_val = safe_float(cost_obj.get("total_cost_usd"), -1.0)
+            if cost_val >= 0.0:
+                cost_fmt = f"${cost_val:.2f}" if (cost_val == 0.0 or cost_val >= 0.01) else f"${cost_val:.4f}"
+                cost_badge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}COST{RESET} {AMBER_BRIGHT}{cost_fmt}{RESET}{BRACKET_COLOR}]{RESET}"
+
         # 8. System Resources Badge (only collect when terminal is wide enough)
         sys_badge = ""
         if cols >= 120:
@@ -800,6 +812,8 @@ def render_deck(data: dict) -> str:
             row2_parts = [ctx_section]
             if quota_parts:
                 row2_parts.append(dash_sep.join(quota_parts))
+            if cost_badge:
+                row2_parts.append(cost_badge)
             if sys_badge:
                 row2_parts.append(sys_badge)
             if deck_badge:
@@ -815,8 +829,14 @@ def render_deck(data: dict) -> str:
             line1 = f"{FRAME_COLOR}┌─{RESET} " + sep.join(row1_parts)
             line2 = f"{FRAME_COLOR}├─{RESET} {ctx_section}"
 
+            line3_parts = []
             if quota_parts:
-                line3 = f"{FRAME_COLOR}└─{RESET} " + dash_sep.join(quota_parts)
+                line3_parts.append(dash_sep.join(quota_parts))
+            if cost_badge:
+                line3_parts.append(cost_badge)
+
+            if line3_parts:
+                line3 = f"{FRAME_COLOR}└─{RESET} " + dash_sep.join(line3_parts)
                 return f"{line1}\n{line2}\n{line3}"
             else:
                 line2_alt = f"{FRAME_COLOR}└─{RESET} {ctx_section}"
