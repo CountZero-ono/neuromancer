@@ -166,8 +166,58 @@ class TestContextAndQuotas(unittest.TestCase):
             },
         }
         out = strip_ansi(status.render_deck(payload))
+        self.assertIn("14%", out)
         self.assertIn("137.4k / 1M", out)
         self.assertNotIn("0 / 1M", out)
+        self.assertNotIn("CACHE", out)
+
+    def test_ctx_percentage_syncs_with_live_current_usage_and_lights_min_block(self):
+        payload = {
+            "terminal_width": 160,
+            "model": {"display_name": "Gemini 4 Neon (Medium)"},
+            "context_window": {
+                "remaining_percentage": 96,
+                "context_window_size": 1_000_000,
+                "total_input_tokens": 38_500,
+                "total_output_tokens": 1_100,
+                "current_usage": {
+                    "input_tokens": 28_600,
+                    "cache_read_input_tokens": 0,
+                },
+            },
+        }
+        raw = status.render_deck(payload)
+        out = strip_ansi(raw)
+        self.assertIn("[CTX ▰▱▱▱▱▱▱▱ 3%] 28.6k / 1M", out)
+        self.assertIn("[CACHE ▱▱▱▱▱ 0%]", out)
+        self.assertIn("[IO ↑38.5k ↓1.1k]", out)
+        self.assertNotIn("(↑38.5k", out)
+        self.assertIn(status.RED_ALERT, raw)
+
+        payload["terminal_width"] = 110
+        out_narrow = strip_ansi(status.render_deck(payload))
+        self.assertNotIn("[IO ", out_narrow)
+
+    def test_cache_hit_gauge_wide_and_compact_and_gemini_key_alias(self):
+        payload = {
+            "terminal_width": 150,
+            "model": {"display_name": "Gemini 4 Neon"},
+            "context_window": {
+                "context_window_size": 1_000_000,
+                "current_usage": {
+                    "input_tokens": 18_000,
+                    "cache_read_tokens": 82_000,
+                },
+            },
+        }
+        out_wide = strip_ansi(status.render_deck(payload))
+        self.assertIn("100k / 1M", out_wide)
+        self.assertIn("[CACHE ▰▰▰▰▱ 82%]", out_wide)
+
+        payload["terminal_width"] = 120
+        out_compact = strip_ansi(status.render_deck(payload))
+        self.assertIn("[CACHE 82%]", out_compact)
+        self.assertNotIn("[CACHE ▰▰▰▰▱ 82%]", out_compact)
 
     def test_claude_code_payload_workspace_session_and_cost(self):
         payload = {

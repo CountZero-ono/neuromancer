@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-02
+
+### Added
+- **Prompt Cache Hit-Rate Gauge (`[CACHE]`)**: Computes live turn cache hit percentage (`cache_read / (input + cache_read + cache_creation)`) and renders a 5-block amber-to-crimson gauge (`[CACHE ▰▰▰▰▱ 82%]` on terminals ≥135 cols, compact `[CACHE 82%]` below, hidden when cache fields are absent).
+- **Gemini Cache Key Aliases**: Extended `_extract_used_tokens()` and `_extract_cache_hit_pct()` to accept both Claude-style (`cache_read_input_tokens`, `cache_creation_input_tokens`) and Gemini-style (`cache_read_tokens`, `cache_creation_tokens`) keys without double-counting.
+- **Expanded Test Suite**: Added regression tests in `tests/test_status.py` (18 tests total) covering `CTX` percentage sync, minimum 1-block gauge floor, `[CACHE]` wide/compact/cold rendering, and `[IO]` badge width gating.
+
+### Changed
+- **Dedicated Session I/O Badge (`[IO ↑... ↓...]`)**: Separated cumulative session input/output tokens out of `CTX` parentheses into their own `[IO ↑... ↓...]` badge (shown on terminals ≥115 cols) so cumulative session totals are never mistaken for a breakdown of the live context window.
+- **Minimum Lit Gauge Block**: `make_amber_gauge()` now lights at least 1 block for any non-zero percentage (`> 0%`) so low active usage (e.g. `3%`) doesn't render as an empty bar.
+
+### Fixed
+- **Context Percentage vs. Token Ratio Desync**: Derived `CTX` percentage directly from `ctx_used / ctx_size` whenever live `current_usage` and window size are both present (preventing stale or cumulative `remaining_percentage` values from contradicting the displayed `X / 1M` ratio), and computed fallback percentage from `in_t / ctx_size` when `remaining_percentage` is `"N/A"`.
+
 ## [1.6.0] - 2026-11-30
 
 ### Added

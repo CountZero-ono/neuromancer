@@ -177,6 +177,8 @@ def make_amber_gauge(label: str, pct: float, reset_sec: float = -1, length: int 
         pct_val = safe_float(pct, 0.0)
         pct_val = max(0.0, min(100.0, pct_val))
         filled_count = safe_int(round(pct_val * length / 100.0), 0)
+        if pct_val > 0.0 and filled_count == 0:
+            filled_count = 1
 
         # Color thresholds: usage vs remaining capacity
         if is_usage:
@@ -505,10 +507,14 @@ def _extract_used_tokens(val):
                 parsed = _extract_used_tokens(val[key])
                 if parsed is not None:
                     return parsed
-        parts = [
-            _extract_used_tokens(val.get(k))
-            for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-        ]
+        input_tok = _extract_used_tokens(val.get("input_tokens"))
+        cache_read = _extract_used_tokens(val.get("cache_read_input_tokens"))
+        if cache_read is None:
+            cache_read = _extract_used_tokens(val.get("cache_read_tokens"))
+        cache_create = _extract_used_tokens(val.get("cache_creation_input_tokens"))
+        if cache_create is None:
+            cache_create = _extract_used_tokens(val.get("cache_creation_tokens"))
+        parts = [input_tok, cache_read, cache_create]
         valid = [p for p in parts if p is not None]
         return sum(valid) if valid else None
     try:
@@ -516,6 +522,27 @@ def _extract_used_tokens(val):
         return n if n >= 0 else None
     except (ValueError, TypeError):
         return None
+
+
+def _extract_cache_hit_pct(cw: dict):
+    """Computes live prompt cache hit percentage (0-100) from current_usage, or None if unavailable."""
+    if not isinstance(cw, dict):
+        return None
+    cu = cw.get("current_usage")
+    src = cu if isinstance(cu, dict) else cw
+    cache_read = _extract_used_tokens(src.get("cache_read_input_tokens"))
+    if cache_read is None:
+        cache_read = _extract_used_tokens(src.get("cache_read_tokens"))
+    if cache_read is None:
+        return None
+    input_tok = _extract_used_tokens(src.get("input_tokens")) or 0
+    cache_create = _extract_used_tokens(src.get("cache_creation_input_tokens"))
+    if cache_create is None:
+        cache_create = _extract_used_tokens(src.get("cache_creation_tokens")) or 0
+    total_in = input_tok + cache_read + cache_create
+    if total_in <= 0:
+        return None
+    return max(0.0, min(100.0, cache_read * 100.0 / total_in))
 
 
 # ─── Render Neuromancer Deck Telemetry ─────────────────────────────────────────
@@ -630,21 +657,24 @@ def render_deck(data: dict) -> str:
 
         rem_pct = safe_float(rem_raw, -1.0)
         used_pct = safe_float(used_pct_raw, -1.0)
+        payload_used_pct = -1.0
         if rem_pct >= 0.0:
-            ctx_used_pct = max(0.0, min(100.0, 100.0 - rem_pct))
+            payload_used_pct = max(0.0, min(100.0, 100.0 - rem_pct))
         elif used_pct >= 0.0:
-            ctx_used_pct = max(0.0, min(100.0, used_pct))
-        elif explicit_used is not None and ctx_size > 0:
-            ctx_used_pct = max(0.0, min(100.0, explicit_used * 100.0 / ctx_size))
-        else:
-            ctx_used_pct = 0.0
+            payload_used_pct = max(0.0, min(100.0, used_pct))
 
-        if explicit_used is not None and (explicit_used > 0 or (ctx_used_pct == 0.0 and in_t == 0)):
+        if explicit_used is not None and (explicit_used > 0 or (payload_used_pct <= 0.0 and in_t == 0)):
             ctx_used = explicit_used
-        elif ctx_size > 0 and ctx_used_pct > 0.0:
-            ctx_used = int(round(ctx_size * (ctx_used_pct / 100.0)))
+            if ctx_size > 0:
+                ctx_used_pct = max(0.0, min(100.0, ctx_used * 100.0 / ctx_size))
+            else:
+                ctx_used_pct = max(0.0, payload_used_pct)
+        elif payload_used_pct >= 0.0:
+            ctx_used_pct = payload_used_pct
+            ctx_used = int(round(ctx_size * (ctx_used_pct / 100.0))) if ctx_size > 0 else in_t
         else:
             ctx_used = in_t
+            ctx_used_pct = max(0.0, min(100.0, ctx_used * 100.0 / ctx_size)) if ctx_size > 0 else 0.0
 
         gauge_len = 8 if cols >= 120 else 6
         ctx_gauge = make_amber_gauge("CTX", ctx_used_pct, length=gauge_len, is_usage=True)
@@ -656,10 +686,29 @@ def render_deck(data: dict) -> str:
             else:
                 tok_usage_str = f"{format_tokens(ctx_used)}"
 
-            io_str = f" (↑{format_tokens(in_t)} ↓{format_tokens(out_t)})" if (in_t > 0 or out_t > 0) else ""
-            tok_info = f" {CYAN}{tok_usage_str}{RESET}{DIM}{io_str}{RESET}"
+            tok_info = f" {CYAN}{tok_usage_str}{RESET}"
 
         ctx_section = f"{ctx_gauge}{tok_info}"
+
+        # 6b. Prompt Cache Hit Rate Gauge
+        cache_gauge = ""
+        cache_hit_pct = _extract_cache_hit_pct(cw)
+        if cache_hit_pct is not None:
+            if cols >= 135:
+                cache_gauge = make_amber_gauge("CACHE", cache_hit_pct, length=5, is_usage=False)
+            else:
+                if cache_hit_pct > 50:
+                    c_col = AMBER_BRIGHT
+                elif cache_hit_pct >= 20:
+                    c_col = AMBER_WARM
+                else:
+                    c_col = RED_ALERT
+                cache_gauge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}CACHE{RESET} {c_col}{cache_hit_pct:.0f}%{RESET}{BRACKET_COLOR}]{RESET}"
+
+        # 6c. Cumulative Session I/O Badge
+        io_badge = ""
+        if (in_t > 0 or out_t > 0) and cols >= 115:
+            io_badge = f"{BRACKET_COLOR}[{RESET}{WHITE_BRIGHT}IO{RESET} ↑{format_tokens(in_t)} ↓{format_tokens(out_t)}{BRACKET_COLOR}]{RESET}"
 
         # 7. Quota Gauges (Adaptive Dynamic Resolution: Argon, Gemini, 3P, Custom)
         quota_data = data.get("quota") or {}
@@ -810,6 +859,10 @@ def render_deck(data: dict) -> str:
             row1 = f"{FRAME_COLOR}┌─{RESET} " + sep.join(row1_parts)
 
             row2_parts = [ctx_section]
+            if cache_gauge:
+                row2_parts.append(cache_gauge)
+            if io_badge:
+                row2_parts.append(io_badge)
             if quota_parts:
                 row2_parts.append(dash_sep.join(quota_parts))
             if cost_badge:
@@ -830,6 +883,8 @@ def render_deck(data: dict) -> str:
             line2 = f"{FRAME_COLOR}├─{RESET} {ctx_section}"
 
             line3_parts = []
+            if cache_gauge:
+                line3_parts.append(cache_gauge)
             if quota_parts:
                 line3_parts.append(dash_sep.join(quota_parts))
             if cost_badge:

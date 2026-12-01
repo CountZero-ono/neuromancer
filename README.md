@@ -14,7 +14,7 @@ Free and open source, for **Linux and macOS**.
 
 ## What it feels like
 
-**Know your context before it sneaks up on you.** See how full your context window is as both a gauge and an exact token count (`180k / 1M`), along with input and output totals. It stays calm amber while you have room, shifts warm past halfway, and turns red past 80% — and it stays honest after compaction instead of getting fooled by cumulative session tokens.
+**Know your context, cache, and session burn at a glance.** See how full your live context window is as both a gauge and an exact token count (`180k / 1M`), right alongside a live **`CACHE`** hit-rate gauge so you immediately spot when your prompt cache drops, and a dedicated **`IO`** badge tracking cumulative session input and output tokens. Context stays calm amber while you have room, shifts warm past halfway, turns red past 80%, and stays honest after compaction.
 
 **Both quotas, both timers.** Tracks your rolling 5-hour limit and your 7-day allowance side by side, with countdowns to reset. Switch from standard Gemini to Gemini 4 Argon or a third-party model like Claude or GPT, and it follows the right quota buckets automatically.
 
@@ -87,7 +87,7 @@ Or save it in `~/.config/neuromancer/config.json`:
 
 ### Reading the gauges
 
-| State | Quota Remaining | Context Used | Color |
+| State | Quota Left / Cache Hit | Context Used | Color |
 | :--- | :--- | :--- | :--- |
 | **Healthy** | `> 50%` | `< 50%` | Bright Amber (`ANSI 214`) |
 | **Warning** | `20% – 50%` | `50% – 80%` | Warm Amber (`ANSI 208`) |
