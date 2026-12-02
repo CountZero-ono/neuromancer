@@ -272,8 +272,13 @@ def main():
         "context_window": {
             "remaining_percentage": 82,
             "context_window_size": 1_000_000,
-            "total_input_tokens": 180_000,
-            "total_output_tokens": 12_400,
+            "current_usage": {
+                "input_tokens": 24_000,
+                "cache_read_input_tokens": 148_000,
+                "cache_creation_input_tokens": 8_000,
+            },
+            "total_input_tokens": 420_000,
+            "total_output_tokens": 18_600,
         },
         "quota": {
             "gemini-5h": {"remaining_fraction": 0.85, "reset_in_seconds": 5400},
@@ -292,7 +297,7 @@ def main():
         ansi_to_html(out1),
         os.path.join(ASSETS_DIR, "preview.png"),
         min_width=1200,
-        viewport_w=1900,
+        viewport_w=2300,
         viewport_h=240,
     )
 
@@ -312,7 +317,12 @@ def main():
         "context_window": {
             "remaining_percentage": 32,
             "context_window_size": 1_000_000,
-            "total_input_tokens": 680_000,
+            "current_usage": {
+                "input_tokens": 210_000,
+                "cache_read_input_tokens": 410_000,
+                "cache_creation_input_tokens": 60_000,
+            },
+            "total_input_tokens": 1_240_000,
             "total_output_tokens": 41_000,
         },
         "quota": {
@@ -329,7 +339,7 @@ def main():
         ansi_to_html(out2),
         os.path.join(ASSETS_DIR, "02-orchestrator.png"),
         min_width=1100,
-        viewport_w=1900,
+        viewport_w=2300,
         viewport_h=240,
     )
 
@@ -344,7 +354,12 @@ def main():
         "context_window": {
             "remaining_percentage": 14,
             "context_window_size": 512_000,
-            "total_input_tokens": 440_000,
+            "current_usage": {
+                "input_tokens": 310_000,
+                "cache_read_input_tokens": 66_000,
+                "cache_creation_input_tokens": 64_000,
+            },
+            "total_input_tokens": 690_000,
             "total_output_tokens": 28_000,
         },
         "quota": {
@@ -374,7 +389,12 @@ def main():
         "context_window": {
             "remaining_percentage": 76,
             "context_window_size": 1_000_000,
-            "total_input_tokens": 240_000,
+            "current_usage": {
+                "input_tokens": 36_000,
+                "cache_read_input_tokens": 192_000,
+                "cache_creation_input_tokens": 12_000,
+            },
+            "total_input_tokens": 510_000,
             "total_output_tokens": 15_000,
         },
         "quota": {
@@ -394,7 +414,7 @@ def main():
         "".join(theme_blocks),
         os.path.join(ASSETS_DIR, "04-themes.png"),
         min_width=1000,
-        viewport_w=1800,
+        viewport_w=2100,
         viewport_h=480,
     )
 
